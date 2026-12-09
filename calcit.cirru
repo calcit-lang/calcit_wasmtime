@@ -19,11 +19,8 @@
           :code $ quote $ defn format-to-wat (tree)
             let
                 value $ &call-dylib-edn (get-dylib-path |/dylibs/libcalcit_wasmtime) |format_to_wat tree
-              match (edn:from-dynamic value)
-                (:ok edn)
-                  match edn
-                    (:string result) result
-                    _ $ raise |Expected-string-from-format_to_wat
+              match (try-decode-map-as value String)
+                (:ok result) result
                 _ $ raise |Expected-string-from-format_to_wat
           :examples $ []
           :schema $ quote $ Fn Dynamic (-> String) (:open :host)
@@ -37,11 +34,8 @@
           :code $ quote $ defn run-wat (code f-name v0)
             let
                 value $ &call-dylib-edn (get-dylib-path |/dylibs/libcalcit_wasmtime) |run_wat code f-name v0
-              match (edn:from-dynamic value)
-                (:ok edn)
-                  match edn
-                    (:number result) result
-                    _ $ raise |Expected-number-from-run_wat
+              match (try-decode-map-as value Number)
+                (:ok result) result
                 _ $ raise |Expected-number-from-run_wat
           :examples $ []
           :schema $ quote $ Fn WatSource String Number (-> Number)
