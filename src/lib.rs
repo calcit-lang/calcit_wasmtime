@@ -20,6 +20,36 @@ pub fn format_to_wat(args: Vec<Edn>) -> Result<Edn, String> {
 
 calcit_native_ffi::export_edn_buffer_method_v1!(format_to_wat_calcit_ffi_v1, format_to_wat);
 
+/// Largest integer exactly representable in IEEE-754 f64 (2^53 - 1).
+pub const MAX_SAFE_INTEGER: i64 = (1_i64 << 53) - 1;
+
+/// Smallest integer exactly representable in IEEE-754 f64 (-(2^53 - 1)).
+pub const MIN_SAFE_INTEGER: i64 = -MAX_SAFE_INTEGER;
+
+fn number_to_safe_i64(n: f64) -> Result<i64, String> {
+  if !n.is_finite() {
+    return Err(format!("run_wat argument must be a finite safe integer, got: {n}"));
+  }
+  if n.fract() != 0.0 {
+    return Err(format!("run_wat argument must be an exact integer, got fractional number: {n}"));
+  }
+  if n < (MIN_SAFE_INTEGER as f64) || n > (MAX_SAFE_INTEGER as f64) {
+    return Err(format!(
+      "run_wat argument {n} exceeds exact Calcit Number safe integer range [{MIN_SAFE_INTEGER}, {MAX_SAFE_INTEGER}]"
+    ));
+  }
+  Ok(n as i64)
+}
+
+fn safe_i64_to_number(ret: i64) -> Result<f64, String> {
+  if !(MIN_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&ret) {
+    return Err(format!(
+      "run_wat return value {ret} exceeds exact Calcit Number safe integer range [{MIN_SAFE_INTEGER}, {MAX_SAFE_INTEGER}]"
+    ));
+  }
+  Ok(ret as f64)
+}
+
 /// currently on i64 is demoed
 pub fn run_wat(args: Vec<Edn>) -> Result<Edn, String> {
   if args.len() != 3 {
@@ -42,6 +72,8 @@ pub fn run_wat(args: Vec<Edn>) -> Result<Edn, String> {
     (_, _, _) => return Err(format!("expected wat and initial number, got: {} {}", args[0], args[1])),
   };
 
+  let arg_i64 = number_to_safe_i64(*n)?;
+
   print!("wat: {}", wat);
 
   let config = Config::default().wasm_function_references(true).wasm_gc(true).to_owned();
@@ -56,10 +88,10 @@ pub fn run_wat(args: Vec<Edn>) -> Result<Edn, String> {
     .map_err(|e| format!("get entry failed: {}", e))?;
 
   let ret = entry_fn
-    .call(&mut store, *n as i64) // with an parameter of i64
+    .call(&mut store, arg_i64) // with an exact safe-integer parameter of i64
     .map_err(|e| format!("falled call: {}", e))?;
 
-  Ok(Edn::Number(ret as f64))
+  Ok(Edn::Number(safe_i64_to_number(ret)?))
 }
 
 calcit_native_ffi::export_edn_buffer_method_v1!(run_wat_calcit_ffi_v1, run_wat);
@@ -126,5 +158,52 @@ mod ffi_buffer_tests {
     let (status, response) = call_run_wat(vec![]);
     assert_eq!(status, 1);
     assert!(response.contains("expected 3 arguments"), "response: {response}");
+  }
+
+  #[test]
+  fn buffer_adapter_accepts_safe_integer_boundaries() {
+    let id_wat = "(module (func (export \"main\") (param i64) (result i64) local.get 0))";
+    for &boundary in &[0_i64, -42, super::MAX_SAFE_INTEGER, super::MIN_SAFE_INTEGER] {
+      let (status, response) = call_run_wat(vec![Edn::str(id_wat), Edn::str("main"), Edn::Number(boundary as f64)]);
+      assert_eq!(status, 0, "boundary {boundary} failed: {response}");
+      assert_eq!(cirru_edn::parse(&response).expect("response EDN"), Edn::Number(boundary as f64));
+    }
+  }
+
+  #[test]
+  fn buffer_adapter_rejects_fractional_and_out_of_range_inputs() {
+    let id_wat = "(module (func (export \"main\") (param i64) (result i64) local.get 0))";
+
+    let (status, response) = call_run_wat(vec![Edn::str(id_wat), Edn::str("main"), Edn::Number(1.5)]);
+    assert_eq!(status, 1);
+    assert!(response.contains("exact integer"), "response: {response}");
+
+    let (status, response) = call_run_wat(vec![
+      Edn::str(id_wat),
+      Edn::str("main"),
+      Edn::Number((super::MAX_SAFE_INTEGER as f64) + 2.0),
+    ]);
+    assert_eq!(status, 1);
+    assert!(response.contains("safe integer range"), "response: {response}");
+
+    let err = super::run_wat(vec![Edn::str(id_wat), Edn::str("main"), Edn::Number(f64::NAN)]).expect_err("NaN must be rejected");
+    assert!(err.contains("finite safe integer"), "err: {err}");
+
+    let err =
+      super::run_wat(vec![Edn::str(id_wat), Edn::str("main"), Edn::Number(f64::INFINITY)]).expect_err("infinity must be rejected");
+    assert!(err.contains("finite safe integer"), "err: {err}");
+  }
+
+  #[test]
+  fn buffer_adapter_rejects_lossy_i64_return_values() {
+    let high_wat = "(module (func (export \"main\") (param i64) (result i64) i64.const 9007199254740993))";
+    let (status, response) = call_run_wat(vec![Edn::str(high_wat), Edn::str("main"), Edn::Number(0.0)]);
+    assert_eq!(status, 1);
+    assert!(response.contains("safe integer range"), "response: {response}");
+
+    let low_wat = "(module (func (export \"main\") (param i64) (result i64) i64.const -9007199254740993))";
+    let (status, response) = call_run_wat(vec![Edn::str(low_wat), Edn::str("main"), Edn::Number(0.0)]);
+    assert_eq!(status, 1);
+    assert!(response.contains("safe integer range"), "response: {response}");
   }
 }

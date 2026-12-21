@@ -13,19 +13,23 @@ aliases:
   - "i64 wasm function"
   - "执行 WebAssembly"
 entry_for:
+  - "wasmtime.core/format-quote-to-wat"
   - "wasmtime.core/format-to-wat"
   - "wasmtime.core/run-wat"
 ---
 
 # WAT execution boundary
 
+`format-quote-to-wat` 接受具体 `CirruQuote` 并生成 lisp 风格 WAT 文本，推荐用于常规引用语法；
+`format-to-wat` 继续接受递归异构 EDN（List、Symbol、String、Tag、Bool、Number、Nil、Quote），保留原有开放边界。
 `run-wat` 首参数使用 `wasmtime.core/WatSource`（String 或 CirruQuote 的透明 union），
-继续接受 WAT 文本或引用表达式；其余参数为导出函数名和一个数值。
+继续接受 WAT 文本或引用表达式；其余参数为导出函数名和一个安全整数。
 Dynamic 调用方须先在边界收窄，引用是否为 list 根仍由 native 检查。
 
-`format-to-wat` converts supported quoted Calcit/Cirru data into lisp-style WAT text.
+`format-quote-to-wat` takes a concrete `CirruQuote` and formats it into lisp-style WAT text; prefer it for quoted Cirru syntax.
+`format-to-wat` preserves the legacy open boundary for recursive heterogeneous EDN inputs.
 `run-wat` takes `wasmtime.core/WatSource` (String or CirruQuote) as its first argument,
-followed by an export name and one numeric argument. Dynamic callers must narrow at
+followed by an export name and one exact safe integer argument. Dynamic callers must narrow at
 the boundary; the native parser still checks that quoted inputs have list roots.
 The selected export must have the shape `i64 -> i64`; its result is returned as Calcit `Number`.
 
@@ -40,19 +44,19 @@ Compilation, instantiation, and execution are synchronous. Invalid WAT, missing 
 
 ## Numeric boundary / 数值边界
 
-The existing adapter casts the numeric argument to Rust `i64` and converts the
-result back to `f64`/Calcit Number. It does not guarantee exact full-i64 transport:
-identity with input `1.5` currently returns `1`, and a WAT constant
-`9007199254740993` returns Number `9007199254740992`. A successful call is not
-proof of exact numeric round-tripping. The policy is tracked in
-[issue #24](https://github.com/calcit-lang/calcit_wasmtime/issues/24); the toolchain
-migration does not silently change accepted inputs or error behavior.
+Because Calcit `Number` is an IEEE-754 `f64`, exact integer round-tripping is only
+guaranteed within the safe integer range `[-9007199254740991, 9007199254740991]`
+(`-(2^53 - 1)` to `2^53 - 1`). `run-wat` enforces this contract explicitly through
+the existing business-error boundary (`status = 1`):
 
-现有实现将参数转换为 Rust `i64`，再把结果转换为 `f64`/Calcit Number；不能
-假定完整 i64 精确传输。identity 输入 `1.5` 当前返回 `1`，WAT 常量
-`9007199254740993` 返回 Number `9007199254740992`。已在 #24 跟踪数值合同，
-本轮工具链迁移不悄悄改变输入或错误语义；需要精确数值的调用方不可把成功返回
-当作精确往返证明。
+- Non-finite (`NaN`, `±inf`), fractional (such as `1.5`), or out-of-range inputs are rejected before execution.
+- Wasm `i64` return values outside `[-9007199254740991, 9007199254740991]` (such as `9007199254740993`) are rejected instead of being silently rounded.
+
+由于 Calcit `Number` 为 IEEE-754 `f64`，只有安全整数范围 `[-9007199254740991, 9007199254740991]`
+（`-(2^53 - 1)` 至 `2^53 - 1`）能够精确往返。`run-wat` 在现有业务错误边界（`status = 1`）下显式执行该策略：
+
+- 非有限值（`NaN`、`±inf`）、小数（如 `1.5`）或超出安全整数范围的输入会在执行前被拒绝。
+- 超出 `[-9007199254740991, 9007199254740991]` 的 Wasm `i64` 返回值（如 `9007199254740993`）会被显式拒绝，不再静默舍入。
 
 ## Safety and placement
 
