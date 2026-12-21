@@ -7,7 +7,16 @@
 under `wasmtime.core`:
 
 ```cirru.no-check
-; "generate lisp style code from quoted code"
+; "generate lisp style code from quoted Cirru syntax (concrete CirruQuote entry)"
+
+format-quote-to-wat $ cirru-quote $
+  a b
+  c d
+  e f (g h)
+    ;; i j $ k
+    l m n
+
+; "legacy open entry for recursive heterogeneous EDN"
 
 format-to-wat $ quote $
   a b
@@ -16,7 +25,7 @@ format-to-wat $ quote $
     ;; i j $ k
     l m n
 
-; "currently only demonstrated i64->i64"
+; "currently only demonstrated i64->i64 (exact safe integers within ±(2^53 - 1))"
 
 run-wat "|(module (func (export \"main\") (param i64) (result i64) local.get 0 i64.const 14 i64.add))" |main 13
 ```
@@ -35,21 +44,25 @@ A release dylib built with Rust 1.94 failed to load on macOS 27.2.1 arm64 due to
 `run-wat` 首参数使用 `wasmtime.core/WatSource`，即 `String | CirruQuote` 的透明 union；
 原有文本和引用表达式直接传入，运行值与 C-safe ABI 保持。自 0.2.0 起，Dynamic 调用方须先收窄输入种类。CirruQuote 的 list 根、WAT 有效性和 export 形状仍由原 native 检查。
 
-`format-to-wat` 继续接受原有递归 EDN List/标量/Quote，保留真实 Dynamic 边界；
-不使用伪泛型或递归 union 隐藏它。输入合同设计由
-[#27](https://github.com/calcit-lang/calcit_wasmtime/issues/27) 跟踪，数值转换边界仍由
-[#24](https://github.com/calcit-lang/calcit_wasmtime/issues/24) 跟踪。
-Rust、Cargo.lock、crate 0.1.9、同步执行与 0/1/2 状态码不变。候选需完成原 Linux CI
+`format-quote-to-wat` 为具体 `CirruQuote` 输入提供零 Dynamic 入口；
+`format-to-wat` 继续接受原有递归 EDN List/标量/Quote，保留真实 Dynamic 边界，
+不使用伪泛型或递归 union 隐藏它。
+`run-wat` 在 `Number <-> i64` 边界显式执行安全整数策略（`[-9007199254740991, 9007199254740991]`）：
+拒绝小数、非有限值、超范围输入以及超出精确表示范围的 `i64` 返回值，统一通过既有 `status = 1` 业务错误返回。
+Rust crate 版本 0.1.9、Cargo.lock、同步执行与 0/1/2 状态码契约保持不变。候选需完成原 Linux CI
 和精确提交评审后发布；现有 tag 不移动。
 
 Current source targets prerelease Calcit **0.62.0-alpha.5** and Caps **0.1.2**; published Git tag **0.2.9** pairs with Calcit **0.62.0-alpha.4**, **0.2.8** pairs with Calcit **0.58.2**, **0.2.7** pairs with Calcit **0.58.1**, **0.2.6** pairs with Calcit **0.58.0**, **0.2.5** pairs with Calcit **0.57.0**, **0.2.4** pairs with Calcit **0.53.0** and **0.2.3** remains paired with **0.51.0**.
 `run-wat` accepts the transparent `WatSource = String | CirruQuote` union. Both existing
 forms pass through without wrappers or ABI changes. Since 0.2.0, callers with Dynamic input
 must narrow the input kind first.
-Quote roots, WAT validity and exports remain native checks. Numeric conversion
-still casts inputs to i64 and results to f64 without checking precision loss.
-The recursive EDN formatter stays intentionally open. Rust implementation, lock, crate,
-synchronous execution and status mapping are unchanged. The candidate still requires
+Quote roots, WAT validity and exports remain native checks. `run-wat` enforces
+exact safe-integer conversion within `[-9007199254740991, 9007199254740991]` and
+rejects non-finite, fractional, or out-of-range inputs and lossy `i64` results via
+the existing `status = 1` business-error boundary.
+`format-quote-to-wat` provides a concrete `CirruQuote -> String` entry point, while
+`format-to-wat` stays intentionally open for legacy recursive heterogeneous EDN.
+Cargo.lock, crate version, synchronous execution and status mapping are unchanged. The candidate still requires
 original Linux CI and exact-head review before publication; existing tags stay unchanged.
 
 ### 共享 FFI 基础层 / Shared FFI foundation

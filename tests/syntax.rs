@@ -43,6 +43,8 @@ fn format_tests() -> Result<(), String> {
     Edn::str("\n(a \"b c\")\n")
   );
 
+  assert_eq!(format_to_wat(vec![Edn::Nil])?, Edn::str("\nnil\n"));
+
   Ok(())
 }
 

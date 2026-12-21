@@ -15,6 +15,21 @@
           :code $ quote $ defunion WatSource String CirruQuote
           :examples $ []
           :schema $ quote UnionDef
+        'format-quote-to-wat $ %{} 'CodeEntry
+          :doc "|Format a CirruQuote tree into lisp-style WAT text. Prefer this concrete entry point for quoted Cirru syntax; keep format-to-wat for legacy recursive heterogeneous EDN."
+          :code $ quote $ defn format-quote-to-wat (tree)
+            let
+                value $ &call-dylib-edn (get-dylib-path |/dylibs/libcalcit_wasmtime) |format_to_wat tree
+              match (try-decode-map-as value String)
+                (:ok result) result
+                _ $ raise |Expected-string-from-format_to_wat
+          :examples $ []
+          :schema $ quote $ Fn CirruQuote (-> String)
+          :tests $ [] $ %{} 'TestEntry (:name |quoted-module)
+            :code $ quote $ assert= "|\n(module\n  (func (export \"main\") (param i64)))\n"
+              format-quote-to-wat $ cirru-quote $ module
+                func (export |main) (param i64)
+            :tags $ #{} :native :unit
         'format-to-wat $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn format-to-wat (tree)
             let
@@ -26,7 +41,7 @@
           :schema $ quote $ Fn Dynamic (-> String) (:open :host)
           :tests $ [] $ %{} 'TestEntry (:name |nil-and-nested-quote)
             :code $ quote $ do
-              assert= "|\nnil\n" $ format-to-wat nil
+              assert= "|\n42\n" $ format-to-wat 42
               assert= "|\n(module\n  (func (export \"main\") (param i64)))\n" $ format-to-wat $ [] (quote module)
                 cirru-quote $ func (export |main) (param i64)
             :tags $ #{} :native :unit
@@ -39,14 +54,27 @@
                 _ $ raise |Expected-number-from-run_wat
           :examples $ []
           :schema $ quote $ Fn WatSource String Number (-> Number)
-          :tests $ [] $ %{} 'TestEntry (:name |text-and-quoted-wat)
-            :code $ quote $ do
-              assert= 27 $ run-wat "|(module (func (export \"main\") (param i64) (result i64) local.get 0 i64.const 14 i64.add))" |main 13
-              assert= 27 $ run-wat
-                cirru-quote $
-                  module $ func (export |main) (param i64) (result i64) (local.get 0) (i64.const 14) (i64.add) (return)
-                , |main 13
-            :tags $ #{} :native :unit
+          :tests $ []
+            %{} 'TestEntry (:name |text-and-quoted-wat)
+              :code $ quote $ do
+                assert= 27 $ run-wat "|(module (func (export \"main\") (param i64) (result i64) local.get 0 i64.const 14 i64.add))" |main 13
+                assert= 27 $ run-wat
+                  cirru-quote $
+                    module $ func (export |main) (param i64) (result i64) (local.get 0) (i64.const 14) (i64.add) (return)
+                  , |main 13
+              :tags $ #{} :native :unit
+            %{} 'TestEntry (:name |safe-integer-boundaries)
+              :code $ quote $ let
+                  id-wat "|(module (func (export \"main\") (param i64) (result i64) local.get 0))"
+                assert= 9007199254740991 $ run-wat id-wat |main 9007199254740991
+                assert= -9007199254740991 $ run-wat id-wat |main -9007199254740991
+              :tags $ #{} :native :unit
+            %{} 'TestEntry (:expect-trap "|exact integer") (:name |rejects-fractional-input)
+              :code $ quote $ run-wat "|(module (func (export \"main\") (param i64) (result i64) local.get 0))" |main 1.5
+              :tags $ #{} :native :unit
+            %{} 'TestEntry (:expect-trap "|safe integer range") (:name |rejects-lossy-i64-return)
+              :code $ quote $ run-wat "|(module (func (export \"main\") (param i64) (result i64) i64.const 9007199254740993))" |main 0
+              :tags $ #{} :native :unit
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns wasmtime.core
           :require $ wasmtime.util :refer $ get-dylib-path
