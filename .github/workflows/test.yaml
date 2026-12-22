@@ -18,11 +18,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: calcit-lang/setup-calcit@v1.5.2
+      - uses: calcit-lang/setup-calcit@v1.5.3
         with:
           deps-file: deps.cirru
           tools: calcit,caps
-          caps-version: "0.1.2"
+          caps-version: "0.2.0"
 
       - uses: actions-rust-lang/setup-rust-toolchain@v2.0.0
         with:
@@ -48,7 +48,7 @@ jobs:
 
       - run: mkdir -p dylibs && cp -v target/release/libcalcit_wasmtime.so dylibs/
 
-      - run: caps --strict --ci
+      - run: caps --strict --ci --locked
       - run: caps verify --toolchain
 
       - run: calcit calcit.cirru edit format && git diff --exit-code -- calcit.cirru
