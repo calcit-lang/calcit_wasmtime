@@ -2,6 +2,8 @@
 
 > Call Wasmtime from Calcit.
 
+Browse source in <a href="https://repo.calcit-lang.org/calcit-viewer/?repo=calcit-lang/calcit_wasmtime" target="_blank" rel="noopener noreferrer">Calcit Viewer</a>.
+
 ### Usage
 
 under `wasmtime.core`:

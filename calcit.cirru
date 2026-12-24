@@ -3,7 +3,7 @@
   :about "|Machine-generated snapshot. Do not edit directly — changes will be overwritten. Use `calcit query` to inspect and `calcit edit`/`calcit tree` to modify. Run `calcit docs agents --contract` before mutations; use `--full` for first orientation or changed contract digest. Manual edits must follow format and schema conventions, then run `calcit edit format`."
   :package |wasmtime
   :entries $ {} $ :default
-    {} (:init-fn 'wasmtime.demo/main!) (:mode :native) (:reload-fn 'wasmtime.demo/reload!) (:target :native)
+    {} (:init-fn 'wasmtime.demo/main!) (:reload-fn 'wasmtime.demo/reload!) (:target :native)
       :modules $ []
   :files $ {}
     'wasmtime.core $ %{} 'FileEntry
