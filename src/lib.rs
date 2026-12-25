@@ -1,9 +1,14 @@
+mod component;
+
+pub use component::call_component;
+
 use wasmtime::{Config, Engine, Instance, Module, Store};
 
 use cirru_edn::Edn;
 use cirru_parser::{Cirru, format_to_lisp};
 
 calcit_native_ffi::export_buffer_abi_v1!();
+calcit_native_ffi::export_edn_buffer_method_v1!(call_component_calcit_ffi_v1, call_component);
 
 /// only implement very simple rules turning symbols in to lisp, NOT SOLID
 pub fn format_to_wat(args: Vec<Edn>) -> Result<Edn, String> {
@@ -121,18 +126,18 @@ fn edn_to_cirru(expr: &Edn) -> Result<Cirru, String> {
 
 #[cfg(test)]
 mod ffi_buffer_tests {
-  use super::{calcit_ffi_buffer_free, run_wat_calcit_ffi_v1};
+  use super::{calcit_ffi_buffer_free, call_component_calcit_ffi_v1, run_wat_calcit_ffi_v1};
   use calcit_native_ffi::CalcitFfiBuffer;
   use cirru_edn::{Edn, EdnListView};
   use std::slice;
 
-  fn call_run_wat(args: Vec<Edn>) -> (i32, String) {
+  fn call_ffi(entry: unsafe extern "C" fn(*const u8, usize, *mut CalcitFfiBuffer) -> i32, args: Vec<Edn>) -> (i32, String) {
     let request = cirru_edn::format(&Edn::List(EdnListView(args)), true)
       .expect("format request")
       .into_bytes();
     let mut output = CalcitFfiBuffer::empty();
     // SAFETY: request and output storage remain valid for the synchronous call.
-    let status = unsafe { run_wat_calcit_ffi_v1(request.as_ptr(), request.len(), &mut output) };
+    let status = unsafe { entry(request.as_ptr(), request.len(), &mut output) };
     let bytes = if output.len == 0 {
       Vec::new()
     } else {
@@ -143,6 +148,42 @@ mod ffi_buffer_tests {
     // SAFETY: `output` came from this module and has not been freed.
     unsafe { calcit_ffi_buffer_free(output) };
     (status, String::from_utf8(bytes).expect("UTF-8 response"))
+  }
+
+  fn call_run_wat(args: Vec<Edn>) -> (i32, String) {
+    call_ffi(run_wat_calcit_ffi_v1, args)
+  }
+
+  #[test]
+  fn buffer_adapter_call_component_round_trip_and_error() {
+    let comp_wat = r#"
+    (component
+      (core module $m (func (export "add") (param i32 i32) (result i32) local.get 0 local.get 1 i32.add))
+      (core instance $i (instantiate $m))
+      (func (export "add") (param "a" s32) (param "b" s32) (result s32)
+        (canon lift (core func $i "add")))
+    )
+    "#;
+    let path = std::env::temp_dir().join(format!("calcit_wasmtime_ffi_buf_{}.wasm", std::process::id()));
+    std::fs::write(&path, wat::parse_str(comp_wat).expect("component wat")).expect("write temp component");
+    let path_str = path.to_string_lossy().into_owned();
+
+    let (status, response) = call_ffi(
+      call_component_calcit_ffi_v1,
+      vec![
+        Edn::str(path_str.as_str()),
+        Edn::str(""),
+        Edn::str("add"),
+        Edn::List(EdnListView(vec![Edn::Number(17.0), Edn::Number(25.0)])),
+      ],
+    );
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(status, 0, "response: {response}");
+    assert_eq!(cirru_edn::parse(&response).expect("response EDN"), Edn::Number(42.0));
+
+    let (status, response) = call_ffi(call_component_calcit_ffi_v1, vec![]);
+    assert_eq!(status, 1);
+    assert!(response.contains("expects 4 arguments"), "response: {response}");
   }
 
   #[test]

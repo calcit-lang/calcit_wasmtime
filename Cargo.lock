@@ -106,6 +106,7 @@ dependencies = [
  "cirru_parser",
  "lazy_static",
  "wasmtime",
+ "wat",
 ]
 
 [[package]]

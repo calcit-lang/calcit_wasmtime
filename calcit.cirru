@@ -12,6 +12,25 @@
           :doc "|WAT text or CirruQuote passed unchanged to the native parser. Quote roots and WAT validity remain checked by the native binding."
           :code $ quote $ defunion WatSource String CirruQuote
           :schema $ quote UnionDef
+        'call-component $ %{} 'CodeEntry
+          :doc "|Load a WASI Component (.wasm) from path, instantiate it in a default-deny pure store, and invoke an exported WIT function. Pass empty string for interface to call a top-level export, or \"<ns>:<pkg>/<iface>@<ver>\" for an exported interface."
+          :code $ quote $ defn call-component (path interface func-name args)
+            &call-dylib-edn (get-dylib-path |/dylibs/libcalcit_wasmtime) |call_component path interface func-name args
+          :schema $ quote $ Fn String String String (List Dynamic) (-> Dynamic) (:open :host)
+          :tests $ []
+            %{} 'TestEntry (:name |top-level-and-interface-calls)
+              :code $ quote $ let
+                  p |tests/fixtures/math-component.wasm
+                  iface |demo:math/calc@0.1.0
+                assert= 42 $ call-component p | |add-s32 $ [] 19 23
+                assert= "|hello component" $ call-component p iface |echo-string $ [] "|hello component"
+                assert= 42 $ call-component p iface |sum-list $ [] ([] 10 20 12)
+                assert= 42 $ call-component p iface |sum-point $ []
+                  {} (:x 15) (:y 27)
+              :tags $ #{} :native :unit
+            %{} 'TestEntry (:expect-trap "|exported interface") (:name |rejects-missing-interface)
+              :code $ quote $ call-component |tests/fixtures/math-component.wasm |demo:missing/iface@0.1.0 |echo-string ([] |hi)
+              :tags $ #{} :native :unit
         'format-quote-to-wat $ %{} 'CodeEntry
           :doc "|Format a CirruQuote tree into lisp-style WAT text. Prefer this concrete entry point for quoted Cirru syntax; keep format-to-wat for legacy recursive heterogeneous EDN."
           :code $ quote $ defn format-quote-to-wat (tree)
