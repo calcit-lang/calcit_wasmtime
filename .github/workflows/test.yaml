@@ -44,7 +44,8 @@ jobs:
           grep -q ' calcit_ffi_buffer_free$' <<<"$exports"
           grep -q ' format_to_wat_calcit_ffi_v1$' <<<"$exports"
           grep -q ' run_wat_calcit_ffi_v1$' <<<"$exports"
-          ! grep -Eq ' (abi_version|edn_version|format_to_wat|run_wat|calcit_ffi_build_id)$' <<<"$exports"
+          grep -q ' call_component_calcit_ffi_v1$' <<<"$exports"
+          ! grep -Eq ' (abi_version|edn_version|format_to_wat|run_wat|call_component|calcit_ffi_build_id)$' <<<"$exports"
 
       - run: mkdir -p dylibs && cp -v target/release/libcalcit_wasmtime.so dylibs/
 

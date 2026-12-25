@@ -30,7 +30,17 @@ format-to-wat $ quote $
 ; "currently only demonstrated i64->i64 (exact safe integers within ±(2^53 - 1))"
 
 run-wat "|(module (func (export \"main\") (param i64) (result i64) local.get 0 i64.const 14 i64.add))" |main 13
+
+; "load a WASI Component (.wasm) and call a top-level or WIT interface export"
+
+call-component |tests/fixtures/math-component.wasm | |add-s32 $ [] 19 23
+call-component |tests/fixtures/math-component.wasm |demo:math/calc@0.1.0 |echo-string $ [] "|hello component"
+call-component |tests/fixtures/math-component.wasm |demo:math/calc@0.1.0 |sum-point $ [] $ {} (:x 15) (:y 27)
 ```
+
+`call-component` 启用 Wasmtime Component Model 支持，按规范路径 + 文件长度/修改时间缓存编译产物，并以默认拒绝（default-deny）的纯 `Store` 实例化组件；支持顶层导出与版本化 WIT 接口（`<ns>:<pkg>/<iface>@<ver>`），按组件函数签名将 Calcit EDN（Bool、Number、String、Buffer、List、Nil/Option、Map/Struct、Result、Enum、Variant、Flags）编组为 `wasmtime::component::Val` 并解码返回值，同时显式拒绝裸 core WebAssembly 模块。
+
+`call-component` enables Wasmtime Component Model execution with an in-memory compiled-component cache (keyed by canonical path, length, and mtime) and a default-deny pure `Store`. It resolves top-level or versioned WIT interface exports (`<ns>:<pkg>/<iface>@<ver>`), marshals Calcit EDN values guided by the component function's parameter types, decodes return values back to EDN, and cleanly rejects raw core WebAssembly modules.
 
 See [WAT execution boundary](docs/wat-execution.md) for the supported function
 shape, synchronous execution, failure behavior, and untrusted-code limits. The
