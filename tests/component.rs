@@ -56,8 +56,27 @@ const TOP_LEVEL_COMPONENT_WAT: &str = r#"
       else
         i32.const 10
       end)
+    (memory (export "memory") 1)
+    (func (export "maybe-positive") (param i32) (result i32)
+      local.get 0
+      i32.const 0
+      i32.gt_s
+      if
+        i32.const 0
+        i32.const 1
+        i32.store
+        i32.const 4
+        local.get 0
+        i32.store
+      else
+        i32.const 0
+        i32.const 0
+        i32.store
+      end
+      i32.const 0)
   )
   (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $mem))
   (func (export "add-s32") (param "a" s32) (param "b" s32) (result s32)
     (canon lift (core func $i "add-s32")))
   (func (export "add-s64") (param "a" s64) (param "b" s64) (result s64)
@@ -68,6 +87,8 @@ const TOP_LEVEL_COMPONENT_WAT: &str = r#"
     (canon lift (core func $i "invert")))
   (func (export "unwrap-or-ten") (param "v" (option s32)) (result s32)
     (canon lift (core func $i "unwrap-or-ten")))
+  (func (export "maybe-positive") (param "v" s32) (result (option s32))
+    (canon lift (core func $i "maybe-positive") (memory $mem)))
 )
 "#;
 
@@ -214,6 +235,25 @@ fn top_level_numeric_bool_and_option_calls() {
   ])
   .expect("option enum");
   assert_eq!(res, Edn::Number(77.0));
+
+  // Returned Option::Some and Option::None marshal to Calcit Option enum values
+  let res = call_component(vec![
+    Edn::str(p.as_str()),
+    Edn::str(""),
+    Edn::str("maybe-positive"),
+    Edn::List(EdnListView(vec![Edn::Number(42.0)])),
+  ])
+  .expect("return option some");
+  assert_eq!(res, Edn::enum_value("some", vec![Edn::Number(42.0)]));
+
+  let res = call_component(vec![
+    Edn::str(p.as_str()),
+    Edn::str(""),
+    Edn::str("maybe-positive"),
+    Edn::List(EdnListView(vec![Edn::Number(-1.0)])),
+  ])
+  .expect("return option none");
+  assert_eq!(res, Edn::enum_value("none", vec![]));
 }
 
 #[test]

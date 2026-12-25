@@ -472,13 +472,13 @@ fn val_to_edn(val: &Val, ty: &Type) -> Result<Edn, String> {
       Ok(Edn::List(EdnListView(out)))
     }
     Val::Option(opt) => match opt {
-      None => Ok(Edn::Nil),
+      None => Ok(Edn::enum_value("none", vec![])),
       Some(inner) => {
         let inner_ty = match ty {
           Type::Option(o) => o.ty(),
           _ => return Err("call_component internal type mismatch for WIT option".to_string()),
         };
-        val_to_edn(inner, &inner_ty)
+        Ok(Edn::enum_value("some", vec![val_to_edn(inner, &inner_ty)?]))
       }
     },
     Val::Result(res) => match res {
