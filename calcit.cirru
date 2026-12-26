@@ -20,16 +20,26 @@
           :tests $ []
             %{} 'TestEntry (:name |top-level-and-interface-calls)
               :code $ quote $ let
-                  p |tests/fixtures/math-component.wasm
-                  iface |demo:math/calc@0.1.0
-                assert= 42 $ call-component p | |add-s32 $ [] 19 23
-                assert= "|hello component" $ call-component p iface |echo-string $ [] "|hello component"
-                assert= 42 $ call-component p iface |sum-list $ [] ([] 10 20 12)
-                assert= 42 $ call-component p iface |sum-point $ []
-                  {} (:x 15) (:y 27)
+                  run-open $ fn ()
+                    fn-type $ Fn (-> Unit) (:open :host)
+                    let
+                        p |tests/fixtures/math-component.wasm
+                        iface |demo:math/calc@0.1.0
+                      assert= 42 $ call-component p | |add-s32 $ [] 19 23
+                      assert= "|hello component" $ call-component p iface |echo-string $ [] "|hello component"
+                      assert= 42 $ call-component p iface |sum-list $ [] ([] 10 20 12)
+                      assert= 42 $ call-component p iface |sum-point $ []
+                        {} (:x 15) (:y 27)
+                      , &unit
+                run-open
               :tags $ #{} :native :unit
             %{} 'TestEntry (:expect-trap "|exported interface") (:name |rejects-missing-interface)
-              :code $ quote $ call-component |tests/fixtures/math-component.wasm |demo:missing/iface@0.1.0 |echo-string ([] |hi)
+              :code $ quote $ let
+                  run-open $ fn ()
+                    fn-type $ Fn (-> Unit) (:open :host)
+                    call-component |tests/fixtures/math-component.wasm |demo:missing/iface@0.1.0 |echo-string $ [] |hi
+                    , &unit
+                run-open
               :tags $ #{} :native :unit
         'format-quote-to-wat $ %{} 'CodeEntry
           :doc "|Format a CirruQuote tree into lisp-style WAT text. Prefer this concrete entry point for quoted Cirru syntax; keep format-to-wat for legacy recursive heterogeneous EDN."
