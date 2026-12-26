@@ -152,25 +152,30 @@ fn safe_u64_to_number(ret: u64, label: &str) -> Result<f64, String> {
   Ok(ret as f64)
 }
 
-fn lookup_field<'a>(edn: &'a Edn, field_name: &str) -> Result<&'a Edn, String> {
+fn is_unit_payload(extra: &[Edn]) -> bool {
+  extra.is_empty()
+    || (extra.len() == 1 && (matches!(&extra[0], Edn::Nil) || matches!(&extra[0], Edn::Symbol(s) if s.as_ref() == "&unit")))
+}
+
+fn lookup_field<'a>(edn: &'a Edn, field_name: &str) -> Result<Option<&'a Edn>, String> {
   match edn {
     Edn::Map(map) => {
       if let Some(v) = map.0.get(&Edn::tag(field_name)) {
-        return Ok(v);
+        return Ok(Some(v));
       }
       if let Some(v) = map.0.get(&Edn::str(field_name)) {
-        return Ok(v);
+        return Ok(Some(v));
       }
-      Err(format!("call_component record map is missing field '{field_name}'"))
+      Ok(None)
     }
     Edn::Struct(rec) => {
       let target = EdnTag::new(field_name);
       for (k, v) in &rec.pairs {
         if *k == target {
-          return Ok(v);
+          return Ok(Some(v));
         }
       }
-      Err(format!("call_component struct is missing field '{field_name}'"))
+      Ok(None)
     }
     other => Err(format!("call_component expects Map or Struct for WIT record value, got: {other}")),
   }
@@ -286,10 +291,16 @@ fn edn_to_val(edn: &Edn, ty: &Type) -> Result<Val, String> {
       }
     }
     Type::Record(rec_ty) => {
-      let mut fields = Vec::new();
+      let mut fields = Vec::with_capacity(rec_ty.fields().len());
       for field in rec_ty.fields() {
-        let field_edn = lookup_field(edn, field.name)?;
-        let field_val = edn_to_val(field_edn, &field.ty)?;
+        let field_val = match lookup_field(edn, field.name)? {
+          Some(field_edn) => edn_to_val(field_edn, &field.ty)?,
+          None if matches!(field.ty, Type::Option(_)) => Val::Option(None),
+          None => {
+            let kind = if matches!(edn, Edn::Struct(_)) { "struct" } else { "record map" };
+            return Err(format!("call_component {kind} is missing field '{}'", field.name));
+          }
+        };
         fields.push((field.name.to_owned(), field_val));
       }
       Ok(Val::Record(fields))
@@ -325,26 +336,45 @@ fn edn_to_val(edn: &Edn, ty: &Type) -> Result<Val, String> {
       }
     }
     Type::Result(res_ty) => match edn {
+      Edn::Tag(t) => match t.ref_str() {
+        "ok" if res_ty.ok().is_none() => Ok(Val::Result(Ok(None))),
+        "ok" => Err("call_component (:ok ...) result is missing payload".to_string()),
+        "err" if res_ty.err().is_none() => Ok(Val::Result(Err(None))),
+        "err" => Err("call_component (:err ...) result is missing payload".to_string()),
+        _ => Err(format!("call_component expects (:ok ...) or (:err ...) for WIT result, got: {edn}")),
+      },
       Edn::Enum(e) => match e.variant.as_ref() {
         "ok" => match res_ty.ok() {
-          Some(ok_ty) => {
-            let payload = e
-              .extra
-              .first()
-              .ok_or_else(|| "call_component (:ok ...) result is missing payload".to_string())?;
-            Ok(Val::Result(Ok(Some(Box::new(edn_to_val(payload, &ok_ty)?)))))
+          Some(ok_ty) => match e.extra.as_slice() {
+            [] => Err("call_component (:ok ...) result is missing payload".to_string()),
+            [payload] => Ok(Val::Result(Ok(Some(Box::new(edn_to_val(payload, &ok_ty)?))))),
+            xs => Err(format!("call_component (:ok ...) result expects 1 payload, got {}", xs.len())),
+          },
+          None => {
+            if is_unit_payload(&e.extra) {
+              Ok(Val::Result(Ok(None)))
+            } else {
+              Err(format!(
+                "call_component (:ok) for unit WIT result does not take a payload, got: {edn}"
+              ))
+            }
           }
-          None => Ok(Val::Result(Ok(None))),
         },
         "err" => match res_ty.err() {
-          Some(err_ty) => {
-            let payload = e
-              .extra
-              .first()
-              .ok_or_else(|| "call_component (:err ...) result is missing payload".to_string())?;
-            Ok(Val::Result(Err(Some(Box::new(edn_to_val(payload, &err_ty)?)))))
+          Some(err_ty) => match e.extra.as_slice() {
+            [] => Err("call_component (:err ...) result is missing payload".to_string()),
+            [payload] => Ok(Val::Result(Err(Some(Box::new(edn_to_val(payload, &err_ty)?))))),
+            xs => Err(format!("call_component (:err ...) result expects 1 payload, got {}", xs.len())),
+          },
+          None => {
+            if is_unit_payload(&e.extra) {
+              Ok(Val::Result(Err(None)))
+            } else {
+              Err(format!(
+                "call_component (:err) for unit WIT result does not take a payload, got: {edn}"
+              ))
+            }
           }
-          None => Ok(Val::Result(Err(None))),
         },
         _ => Err(format!("call_component expects (:ok ...) or (:err ...) for WIT result, got: {edn}")),
       },
@@ -356,7 +386,18 @@ fn edn_to_val(edn: &Edn, ty: &Type) -> Result<Val, String> {
       let name = match edn {
         Edn::Tag(t) => t.ref_str(),
         Edn::Str(s) => s.as_ref(),
-        other => return Err(format!("call_component expects Tag or String for WIT enum, got: {other}")),
+        Edn::Enum(e) => {
+          if is_unit_payload(&e.extra) {
+            e.variant.as_ref()
+          } else {
+            return Err(format!("call_component WIT enum case '{}' does not take a payload", e.variant));
+          }
+        }
+        other => {
+          return Err(format!(
+            "call_component expects Tag, String, or 0-arity Enum for WIT enum, got: {other}"
+          ));
+        }
       };
       if enum_ty.names().any(|n| n == name) {
         Ok(Val::Enum(name.to_owned()))
@@ -365,19 +406,26 @@ fn edn_to_val(edn: &Edn, ty: &Type) -> Result<Val, String> {
       }
     }
     Type::Variant(var_ty) => {
-      let (name, payload_edn): (&str, Option<&Edn>) = match edn {
-        Edn::Tag(t) => (t.ref_str(), None),
-        Edn::Enum(e) => (e.variant.as_ref(), e.extra.first()),
+      let (name, extra): (&str, &[Edn]) = match edn {
+        Edn::Tag(t) => (t.ref_str(), &[]),
+        Edn::Enum(e) => (e.variant.as_ref(), e.extra.as_slice()),
         other => return Err(format!("call_component expects Tag or Enum for WIT variant, got: {other}")),
       };
       let case = var_ty
         .cases()
         .find(|c| c.name == name)
         .ok_or_else(|| format!("call_component unknown WIT variant case '{name}'"))?;
-      let payload = match (case.ty, payload_edn) {
-        (Some(payload_ty), Some(p)) => Some(Box::new(edn_to_val(p, &payload_ty)?)),
-        (Some(_), None) => return Err(format!("call_component WIT variant case '{name}' requires a payload")),
-        (None, _) => None,
+      let payload = match (case.ty, extra) {
+        (Some(payload_ty), [p]) => Some(Box::new(edn_to_val(p, &payload_ty)?)),
+        (Some(_), []) => return Err(format!("call_component WIT variant case '{name}' requires a payload")),
+        (Some(_), xs) => {
+          return Err(format!(
+            "call_component WIT variant case '{name}' expects 1 payload, got {}",
+            xs.len()
+          ));
+        }
+        (None, xs) if is_unit_payload(xs) => None,
+        (None, _) => return Err(format!("call_component WIT variant case '{name}' does not take a payload")),
       };
       Ok(Val::Variant(name.to_owned(), payload))
     }
@@ -398,7 +446,9 @@ fn edn_to_val(edn: &Edn, ty: &Type) -> Result<Val, String> {
         if !allowed.contains(&name) {
           return Err(format!("call_component unknown WIT flag '{name}'"));
         }
-        names.push(name.to_owned());
+        if !names.iter().any(|existing| existing == name) {
+          names.push(name.to_owned());
+        }
       }
       Ok(Val::Flags(names))
     }
