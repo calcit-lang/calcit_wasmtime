@@ -1,0 +1,5 @@
+# 发布 0.3.1 预编译动态库矩阵产物 / Build and publish prebuilt dylib release assets for 0.3.1
+
+- 扩展 `.github/workflows/publish.yaml`：在保留模块校验与最小权限（顶层 `contents: read`，仅上传任务声明 `contents: write`）的前提下，新增跨平台预编译动态库构建矩阵（`ubuntu-22.04` -> `libcalcit_wasmtime-linux-x86_64.so`、`ubuntu-24.04-arm` -> `libcalcit_wasmtime-linux-aarch64.so`、`macos-15` -> `libcalcit_wasmtime-darwin-aarch64.dylib`），逐平台校验 C-ABI v1 导出符号与动态加载，生成对应 `.sha256` 校验文件并在校验通过后上传至 GitHub Release；同步更新 `README.md` 说明 `0.3.1` 预编译产物与 `setup-calcit` 按需挂载方式。
+
+- Extended `.github/workflows/publish.yaml` to build precompiled dynamic libraries across `ubuntu-22.04` (`libcalcit_wasmtime-linux-x86_64.so`), `ubuntu-24.04-arm` (`libcalcit_wasmtime-linux-aarch64.so`), and `macos-15` (`libcalcit_wasmtime-darwin-aarch64.dylib`) while keeping top-level `contents: read` and scoping `contents: write` strictly to the release upload job. Each matrix build verifies C-ABI v1 symbol exports via `ctypes.CDLL`, emits a `.sha256` sidecar verified with `sha256sum -c`, and attaches all assets to the GitHub Release via `gh release upload --clobber`; updated `README.md` accordingly.
