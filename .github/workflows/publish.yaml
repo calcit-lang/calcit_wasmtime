@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
 
-      - uses: actions/checkout@v5.1.0
+      - uses: actions/checkout@v7.0.1
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
@@ -46,7 +46,7 @@ jobs:
           components: clippy,rustfmt
           cache: false
 
-      - uses: calcit-lang/setup-calcit@v1.6.1
+      - uses: calcit-lang/setup-calcit@v1.7.0
         with:
           deps-file: deps.cirru
           tools: calcit,caps
@@ -96,7 +96,7 @@ jobs:
             built_lib: target/release/libcalcit_wasmtime.dylib
             asset: libcalcit_wasmtime-darwin-aarch64.dylib
     steps:
-      - uses: actions/checkout@v5.1.0
+      - uses: actions/checkout@v7.0.1
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
